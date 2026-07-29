@@ -295,6 +295,17 @@ async function openChat(chatId, chatName, chatType) {
   currentChatType = chatType || null;
   oldestMessageId = null;
   hasMore         = true;
+  const sidebar = document.querySelector('.sidebar');
+
+  const chatArea = document.getElementById('chat-area');
+
+  if (window.innerWidth <= 700) {
+
+    sidebar.classList.add('mobile-hidden');
+
+    chatArea.classList.add('mobile-open');
+
+  }
   unreadCounts[chatId] = 0;
   updateUnreadBadge(chatId);
 
@@ -312,7 +323,41 @@ async function openChat(chatId, chatName, chatType) {
   ` : '';
 
   document.getElementById('chat-area').innerHTML = `
-    <div style="background:var(--surface);border-bottom:1px solid var(--border);padding:14px 20px;display:flex;align-items:center;gap:10px;">
+    <div style="background:var(--surface);border-bottom:1px solid var(--border);padding:10px 12px;display:flex;align-items:center;gap:8px;">
+
+      <button
+
+        class="mobile-back-btn"
+
+        onclick="closeChatMobile()"
+
+        title="Назад"
+
+      >
+
+        <svg
+
+          width="23"
+
+          height="23"
+
+          fill="none"
+
+          stroke="currentColor"
+
+          stroke-width="2"
+
+          viewBox="0 0 24 24"
+
+        >
+
+          <path d="M19 12H5"></path>
+
+          <path d="M12 19l-7-7 7-7"></path>
+
+        </svg>
+
+      </button>
       <div style="width:36px;height:36px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;">${(chatName||'?')[0].toUpperCase()}</div>
       <div style="flex:1">
         <div style="font-weight:700;font-size:15px;color:var(--text)">${escHtml(chatName)}</div>
@@ -814,5 +859,16 @@ async function uploadAvatar(event) {
   };
 
   reader.readAsDataURL(file);
+}
+function closeChatMobile() {
+
+  const sidebar = document.querySelector('.sidebar');
+
+  const chatArea = document.getElementById('chat-area');
+
+  sidebar.classList.remove('mobile-hidden');
+
+  chatArea.classList.remove('mobile-open');
+
 }
 loadChats();
