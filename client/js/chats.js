@@ -11,6 +11,13 @@ let modalMode       = 'private';
 let allUsers        = [];
 let typingTimer     = null;
 let unreadCounts    = {};
+let voiceRecorder = null;
+let voiceChunks = [];
+let voiceStream = null;
+
+let videoNoteRecorder = null;
+let videoNoteChunks = [];
+let videoNoteStream = null;
 
 const myAvatar = document.getElementById("my-avatar");
 const myUsername = document.getElementById("my-username");
@@ -53,14 +60,18 @@ socket.on('connect_error', (err) => console.error('Socket ошибка:', err.me
 
 socket.on("group_created", async function(group) {
   console.log("Добавлена новая группа:", group.name);
-  socket.emit("join_chat", group.id);
+  socket.emit("join_chat", {
+    chatId: group.id
+  });
 
   await loadChats();
 });
 
 socket.on("chat_created", async function(chat) {
   console.log("Добавлен новый личный чат:", chat.id);
-  socket.emit("join_chat", chat.id);
+  socket.emit("join_chat", {
+    chatId: chat.id
+  });
 
   await loadChats();
 });
@@ -164,7 +175,16 @@ socket.on('new_message', function(msg) {
     updateUnreadBadge(msg.chat_id);
   }
 
-  updateChatPreview(msg.chat_id, msg.text);
+  updateChatPreview(
+
+    msg.chat_id,
+  
+    msg.text,
+  
+    msg.type
+  
+  );
+
 });
 
 socket.on('messages_read', ({ chatId }) => {
@@ -284,10 +304,21 @@ async function loadChats() {
     `;
   }).join('');
 }
+function updateChatPreview(chatId, text, type = "text") {
+  const el = document.querySelector(
+    `#chat-item-${chatId} .chat-item-preview`
+  );
 
-function updateChatPreview(chatId, text) {
-  const el = document.querySelector(`#chat-item-${chatId} .chat-item-preview`);
-  if (el) el.textContent = text;
+  if (!el) return;
+
+  const previews = {
+    image: "📷 Фотография",
+    video: "🎬 Видео",
+    audio: "🎤 Голосовое сообщение",
+    video_note: "⭕ Видеосообщение"
+  };
+
+  el.textContent = previews[type] || text || "Сообщение";
 }
 
 async function openChat(chatId, chatName, chatType) {
@@ -323,72 +354,108 @@ async function openChat(chatId, chatName, chatType) {
   ` : '';
 
   document.getElementById('chat-area').innerHTML = `
-    <div style="background:var(--surface);border-bottom:1px solid var(--border);padding:10px 12px;display:flex;align-items:center;gap:8px;">
+    <div
+  id="recording-status"
+  class="recording-status"
+></div>
 
-      <button
+<div class="message-input-panel">
+  <input
+    id="media-input"
+    type="file"
+    accept="image/*,video/*"
+    hidden
+    onchange="handleMediaSelected(event)"
+  >
 
-        class="mobile-back-btn"
+  <button
+    type="button"
+    class="media-action-btn"
+    onclick="document.getElementById('media-input').click()"
+    title="Отправить фото или видео"
+  >
+    <svg
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      viewBox="0 0 24 24"
+    >
+      <path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+    </svg>
+  </button>
 
-        onclick="closeChatMobile()"
+  <button
+    type="button"
+    id="voice-record-btn"
+    class="media-action-btn"
+    onclick="toggleVoiceRecording()"
+    title="Записать голосовое сообщение"
+  >
+    <svg
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      viewBox="0 0 24 24"
+    >
+      <rect x="9" y="2" width="6" height="11" rx="3"/>
+      <path d="M5 10a7 7 0 0 0 14 0"/>
+      <path d="M12 17v5"/>
+      <path d="M8 22h8"/>
+    </svg>
+  </button>
 
-        title="Назад"
+  <button
+    type="button"
+    id="video-note-btn"
+    class="media-action-btn"
+    onclick="toggleVideoNoteRecording()"
+    title="Записать видеокружок"
+  >
+    <svg
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      viewBox="0 0 24 24"
+    >
+      <circle cx="12" cy="12" r="9"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+  </button>
 
-      >
+  <textarea
+    id="msg-input"
+    class="message-textarea"
+    placeholder="Написать сообщение..."
+    rows="1"
+    onkeydown="handleMsgKey(event)"
+    oninput="handleTyping(event)"
+  ></textarea>
 
-        <svg
-
-          width="23"
-
-          height="23"
-
-          fill="none"
-
-          stroke="currentColor"
-
-          stroke-width="2"
-
-          viewBox="0 0 24 24"
-
-        >
-
-          <path d="M19 12H5"></path>
-
-          <path d="M12 19l-7-7 7-7"></path>
-
-        </svg>
-
-      </button>
-      <div style="width:36px;height:36px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;">${(chatName||'?')[0].toUpperCase()}</div>
-      <div style="flex:1">
-        <div style="font-weight:700;font-size:15px;color:var(--text)">${escHtml(chatName)}</div>
-        <div id="typing-indicator" style="display:none;font-size:11px;color:var(--primary);font-style:italic;margin-top:1px;"></div>
-      </div>
-      ${membersBtn}
-      <button onclick="toggleSearch()" style="width:34px;height:34px;border:1px solid var(--border);background:var(--bg);border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--muted);" title="Поиск">
-        <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-      </button>
-      <button onclick="deleteChat()" style="width:34px;height:34px;border:1px solid #f0cccb;background:#fdf0ef;border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--danger);" title="Удалить чат">
-        <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-      </button>
-    </div>
-    <div id="search-bar" style="display:none;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--border);gap:8px;align-items:center;">
-      <input type="text" id="search-input" placeholder="Поиск по сообщениям..." style="flex:1;padding:8px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;outline:none;background:var(--bg);">
-      <button onclick="searchMessages()" class="btn btn-primary" style="padding:8px 14px;font-size:13px;">Найти</button>
-      <button onclick="clearSearch()" style="width:30px;height:30px;border:none;background:none;cursor:pointer;color:var(--muted);font-size:18px;">×</button>
-    </div>
-    <div id="search-results"></div>
-    <div id="messages-container" style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:6px;" onscroll="handleScroll()">
-      <div style="text-align:center;color:var(--muted);font-size:13px">Загрузка...</div>
-    </div>
-    <div style="background:var(--surface);border-top:1px solid var(--border);padding:12px 16px;display:flex;gap:10px;align-items:flex-end;">
-      <textarea id="msg-input" placeholder="Написать сообщение..." rows="1"
-        style="flex:1;border:1.5px solid var(--border);border-radius:20px;padding:10px 16px;font-size:14px;outline:none;resize:none;max-height:120px;font-family:inherit;background:var(--bg);color:var(--text);transition:border-color .15s;"
-        onkeydown="handleMsgKey(event)" oninput="handleTyping(event)"
-        onfocus="this.style.borderColor='var(--primary)'" onblur="this.style.borderColor='var(--border)'"></textarea>
-      <button onclick="sendMessage()" style="width:40px;height:40px;background:var(--primary);border:none;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;" onmouseover="this.style.background='var(--primary-h)'" onmouseout="this.style.background='var(--primary)'">
-        <svg width="16" height="16" fill="none" stroke="#fff" stroke-width="2.5" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-      </button>
-    </div>
+  <button
+    type="button"
+    class="send-message-btn"
+    onclick="sendMessage()"
+    title="Отправить"
+  >
+    <svg
+      width="16"
+      height="16"
+      fill="none"
+      stroke="#fff"
+      stroke-width="2.5"
+      viewBox="0 0 24 24"
+    >
+      <line x1="22" y1="2" x2="11" y2="13"/>
+      <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+    </svg>
+  </button>
+</div>
   `;
 
   await loadMessages();
@@ -465,22 +532,212 @@ function makeLoadMoreBtn() {
 }
 
 function createMessageEl(msg) {
-  const isMine = Number(msg.sender_id) === Number(me.id);
+  const isMine =
+    Number(msg.sender_id) === Number(me.id);
+
   const div = document.createElement('div');
-  div.style.cssText = `display:flex;flex-direction:column;align-items:${isMine ? 'flex-end' : 'flex-start'};`;
+
+  div.style.cssText = `
+    display:flex;
+    flex-direction:column;
+    align-items:${isMine ? 'flex-end' : 'flex-start'};
+  `;
+
   div.dataset.messageId = msg.id;
+
+  const messageType = msg.type || 'text';
+  const content = createMessageContent(msg, messageType);
+
   div.innerHTML = `
-    ${!isMine ? `<div style="font-size:11px;font-weight:600;color:var(--primary);margin-bottom:3px;padding-left:4px;">${escHtml(msg.sender_name)}</div>` : ''}
-    <div style="max-width:65%;padding:10px 14px;border-radius:${isMine ? '16px 16px 4px 16px' : '16px 16px 16px 4px'};background:${isMine ? 'var(--primary)' : 'var(--surface)'};color:${isMine ? '#fff' : 'var(--text)'};font-size:14px;line-height:1.5;border:${isMine ? 'none' : '1px solid var(--border)'};">
-      ${escHtml(msg.text)}
-      <div style="font-size:10px;opacity:.6;margin-top:4px;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:6px;">
+    ${
+      !isMine
+        ? `
+          <div
+            style="
+              font-size:11px;
+              font-weight:600;
+              color:var(--primary);
+              margin-bottom:3px;
+              padding-left:4px;
+            "
+          >
+            ${escHtml(msg.sender_name || '')}
+          </div>
+        `
+        : ''
+    }
+
+    <div
+      style="
+        max-width:${messageType === 'video_note' ? '260px' : '65%'};
+        padding:${messageType === 'video_note' ? '4px' : '10px 14px'};
+        border-radius:${
+          messageType === 'video_note'
+            ? '50%'
+            : isMine
+              ? '16px 16px 4px 16px'
+              : '16px 16px 16px 4px'
+        };
+        background:${
+          messageType === 'video_note'
+            ? 'transparent'
+            : isMine
+              ? 'var(--primary)'
+              : 'var(--surface)'
+        };
+        color:${isMine ? '#fff' : 'var(--text)'};
+        font-size:14px;
+        line-height:1.5;
+        border:${
+          messageType === 'video_note' || isMine
+            ? 'none'
+            : '1px solid var(--border)'
+        };
+        overflow:hidden;
+      "
+    >
+      ${content}
+
+      <div
+        style="
+          font-size:10px;
+          opacity:.7;
+          margin-top:4px;
+          text-align:right;
+          display:flex;
+          align-items:center;
+          justify-content:flex-end;
+          gap:6px;
+          color:${messageType === 'video_note' ? 'var(--muted)' : 'inherit'};
+        "
+      >
         <span>${formatTime(msg.created_at)}</span>
-        ${isMine ? `<span class="msg-read-status" style="color:${msg.is_read ? 'rgba(255,255,255,1)' : 'rgba(255,255,255,0.5)'};" title="${msg.is_read ? 'Прочитано' : 'Доставлено'}">${msg.is_read ? '✓✓' : '✓'}</span>` : ''}
-        ${isMine ? `<span onclick="deleteMessage(${msg.id})" style="cursor:pointer;opacity:.7;font-size:10px;" title="Удалить">✕</span>` : ''}
+
+        ${
+          isMine
+            ? `
+              <span
+                class="msg-read-status"
+                style="
+                  color:${
+                    messageType === 'video_note'
+                      ? 'var(--muted)'
+                      : msg.is_read
+                        ? 'rgba(255,255,255,1)'
+                        : 'rgba(255,255,255,0.5)'
+                  };
+                "
+                title="${msg.is_read ? 'Прочитано' : 'Доставлено'}"
+              >
+                ${msg.is_read ? '✓✓' : '✓'}
+              </span>
+
+              <span
+                onclick="deleteMessage(${msg.id})"
+                style="cursor:pointer;opacity:.7;font-size:10px;"
+                title="Удалить"
+              >
+                ✕
+              </span>
+            `
+            : ''
+        }
       </div>
     </div>
   `;
+
   return div;
+}
+function createMessageContent(msg, type) {
+  const mediaUrl = msg.media_url
+    ? escHtml(msg.media_url)
+    : '';
+
+  if (type === 'image') {
+    return `
+      <img
+        src="${mediaUrl}"
+        alt="Фотография"
+        onclick="window.open('${mediaUrl}', '_blank')"
+        style="
+          display:block;
+          width:100%;
+          max-width:420px;
+          max-height:420px;
+          object-fit:cover;
+          border-radius:10px;
+          cursor:pointer;
+        "
+      >
+
+      ${
+        msg.text
+          ? `<div style="margin-top:7px">${escHtml(msg.text)}</div>`
+          : ''
+      }
+    `;
+  }
+
+  if (type === 'video') {
+    return `
+      <video
+        src="${mediaUrl}"
+        controls
+        playsinline
+        preload="metadata"
+        style="
+          display:block;
+          width:100%;
+          max-width:420px;
+          max-height:420px;
+          border-radius:10px;
+          background:#000;
+        "
+      ></video>
+
+      ${
+        msg.text
+          ? `<div style="margin-top:7px">${escHtml(msg.text)}</div>`
+          : ''
+      }
+    `;
+  }
+
+  if (type === 'audio') {
+    return `
+      <audio
+        src="${mediaUrl}"
+        controls
+        preload="metadata"
+        style="
+          display:block;
+          width:260px;
+          max-width:100%;
+        "
+      ></audio>
+    `;
+  }
+
+  if (type === 'video_note') {
+    return `
+      <video
+        src="${mediaUrl}"
+        controls
+        playsinline
+        preload="metadata"
+        style="
+          display:block;
+          width:220px;
+          height:220px;
+          border-radius:50%;
+          object-fit:cover;
+          background:#000;
+        "
+      ></video>
+    `;
+  }
+
+  return escHtml(msg.text || '');
 }
 
 function appendMessage(msg) {
@@ -499,7 +756,8 @@ function sendMessage() {
 
   socket.emit('send_message', {
     chatId: currentChatId,
-    text: text
+    type: 'text',
+    text
   });
 
   socket.emit('stop_typing', {
@@ -870,5 +1128,487 @@ function closeChatMobile() {
 
   chatArea.classList.remove('mobile-open');
 
+  async function uploadMessageFile(file) {
+    const formData = new FormData();
+  
+    formData.append('file', file);
+  
+    const response = await fetch('/uploads', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`
+      },
+      body: formData
+    });
+  
+    const result = await response.json();
+  
+    if (!response.ok) {
+      throw new Error(
+        result.error ||
+        'Не удалось загрузить файл'
+      );
+    }
+  
+    return result;
+  }
+}
+async function handleMediaSelected(event) {
+  const file = event.target.files[0];
+
+  event.target.value = '';
+
+  if (!file || !currentChatId) {
+    return;
+  }
+
+  const isImage = file.type.startsWith('image/');
+  const isVideo = file.type.startsWith('video/');
+
+  if (!isImage && !isVideo) {
+    alert('Можно отправлять только фотографии и видео');
+    return;
+  }
+
+  const maxSize = isVideo
+    ? 100 * 1024 * 1024
+    : 10 * 1024 * 1024;
+
+  if (file.size > maxSize) {
+    alert(
+      isVideo
+        ? 'Видео должно быть не больше 100 МБ'
+        : 'Фотография должна быть не больше 10 МБ'
+    );
+
+    return;
+  }
+
+  setRecordingStatus('Загрузка файла...');
+
+  try {
+    const uploaded = await uploadMessageFile(file);
+
+    socket.emit('send_message', {
+      chatId: currentChatId,
+      type: isImage ? 'image' : 'video',
+      text: '',
+      mediaUrl: uploaded.url,
+      fileSize: file.size
+    });
+  } catch (error) {
+    console.error(error);
+    alert(error.message);
+  } finally {
+    hideRecordingStatus();
+  }
+}
+async function toggleVoiceRecording() {
+  if (!currentChatId) {
+    return;
+  }
+
+  if (
+    voiceRecorder &&
+    voiceRecorder.state === 'recording'
+  ) {
+    voiceRecorder.stop();
+    return;
+  }
+
+  if (
+    !navigator.mediaDevices ||
+    !window.MediaRecorder
+  ) {
+    alert(
+      'Браузер не поддерживает запись голосовых сообщений'
+    );
+
+    return;
+  }
+
+  try {
+    voiceStream =
+      await navigator.mediaDevices.getUserMedia({
+        audio: true
+      });
+
+    voiceChunks = [];
+
+    const options = getSupportedRecorderOptions([
+      'audio/webm;codecs=opus',
+      'audio/webm',
+      'audio/mp4'
+    ]);
+
+    voiceRecorder = new MediaRecorder(
+      voiceStream,
+      options
+    );
+
+    voiceRecorder.addEventListener(
+      'dataavailable',
+      event => {
+        if (event.data.size > 0) {
+          voiceChunks.push(event.data);
+        }
+      }
+    );
+
+    voiceRecorder.addEventListener(
+      'stop',
+      sendRecordedVoice
+    );
+
+    voiceRecorder.start();
+
+    const button =
+      document.getElementById('voice-record-btn');
+
+    if (button) {
+      button.textContent = '⏹';
+      button.style.background = '#ffdce4';
+    }
+
+    setRecordingStatus(
+      'Идёт запись голосового сообщения. Нажмите ⏹ для отправки.'
+    );
+  } catch (error) {
+    console.error(error);
+
+    alert(
+      'Не удалось получить доступ к микрофону'
+    );
+
+    stopMediaTracks(voiceStream);
+    voiceStream = null;
+  }
+}
+
+async function sendRecordedVoice() {
+  try {
+    setRecordingStatus(
+      'Загрузка голосового сообщения...'
+    );
+
+    const mimeType =
+      voiceRecorder.mimeType || 'audio/webm';
+
+    const extension =
+      mimeType.includes('mp4') ? 'm4a' : 'webm';
+
+    const blob = new Blob(
+      voiceChunks,
+      { type: mimeType }
+    );
+
+    const file = new File(
+      [blob],
+      `voice-${Date.now()}.${extension}`,
+      { type: mimeType }
+    );
+
+    const uploaded =
+      await uploadMessageFile(file);
+
+    socket.emit('send_message', {
+      chatId: currentChatId,
+      type: 'audio',
+      text: '',
+      mediaUrl: uploaded.url,
+      fileSize: file.size
+    });
+  } catch (error) {
+    console.error(error);
+    alert(error.message);
+  } finally {
+    stopMediaTracks(voiceStream);
+
+    voiceStream = null;
+    voiceRecorder = null;
+    voiceChunks = [];
+
+    const button =
+      document.getElementById('voice-record-btn');
+
+    if (button) {
+      button.textContent = '🎤';
+      button.style.background = 'var(--bg)';
+    }
+
+    hideRecordingStatus();
+  }
+}
+async function toggleVideoNoteRecording() {
+  if (!currentChatId) {
+    return;
+  }
+
+  if (
+    videoNoteRecorder &&
+    videoNoteRecorder.state === 'recording'
+  ) {
+    videoNoteRecorder.stop();
+    return;
+  }
+
+  if (
+    !navigator.mediaDevices ||
+    !window.MediaRecorder
+  ) {
+    alert(
+      'Браузер не поддерживает запись видеосообщений'
+    );
+
+    return;
+  }
+
+  try {
+    videoNoteStream =
+      await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: 'user',
+          width: {
+            ideal: 480
+          },
+          height: {
+            ideal: 480
+          }
+        },
+        audio: true
+      });
+
+    videoNoteChunks = [];
+
+    const options = getSupportedRecorderOptions([
+      'video/webm;codecs=vp9,opus',
+      'video/webm;codecs=vp8,opus',
+      'video/webm',
+      'video/mp4'
+    ]);
+
+    videoNoteRecorder = new MediaRecorder(
+      videoNoteStream,
+      options
+    );
+
+    showVideoNotePreview(videoNoteStream);
+
+    videoNoteRecorder.addEventListener(
+      'dataavailable',
+      event => {
+        if (event.data.size > 0) {
+          videoNoteChunks.push(event.data);
+        }
+      }
+    );
+
+    videoNoteRecorder.addEventListener(
+      'stop',
+      sendRecordedVideoNote
+    );
+
+    videoNoteRecorder.start();
+
+    const button =
+      document.getElementById('video-note-btn');
+
+    if (button) {
+      button.textContent = '⏹';
+      button.style.background = '#ffdce4';
+    }
+
+    setRecordingStatus(
+      'Идёт запись видеокружка. Нажмите ⏹ для отправки.'
+    );
+  } catch (error) {
+    console.error(error);
+
+    alert(
+      'Не удалось получить доступ к камере и микрофону'
+    );
+
+    stopMediaTracks(videoNoteStream);
+    videoNoteStream = null;
+  }
+}
+
+async function sendRecordedVideoNote() {
+  try {
+    setRecordingStatus(
+      'Загрузка видеосообщения...'
+    );
+
+    const mimeType =
+      videoNoteRecorder.mimeType || 'video/webm';
+
+    const extension =
+      mimeType.includes('mp4') ? 'mp4' : 'webm';
+
+    const blob = new Blob(
+      videoNoteChunks,
+      { type: mimeType }
+    );
+
+    const file = new File(
+      [blob],
+      `video-note-${Date.now()}.${extension}`,
+      { type: mimeType }
+    );
+
+    const uploaded =
+      await uploadMessageFile(file);
+
+    socket.emit('send_message', {
+      chatId: currentChatId,
+      type: 'video_note',
+      text: '',
+      mediaUrl: uploaded.url,
+      fileSize: file.size,
+      width: 480,
+      height: 480
+    });
+  } catch (error) {
+    console.error(error);
+    alert(error.message);
+  } finally {
+    stopMediaTracks(videoNoteStream);
+
+    videoNoteStream = null;
+    videoNoteRecorder = null;
+    videoNoteChunks = [];
+
+    removeVideoNotePreview();
+
+    const button =
+      document.getElementById('video-note-btn');
+
+    if (button) {
+      button.textContent = '⭕';
+      button.style.background = 'var(--bg)';
+    }
+
+    hideRecordingStatus();
+  }
+}
+function getSupportedRecorderOptions(types) {
+  for (const mimeType of types) {
+    if (MediaRecorder.isTypeSupported(mimeType)) {
+      return {
+        mimeType
+      };
+    }
+  }
+
+  return {};
+}
+
+function stopMediaTracks(stream) {
+  if (!stream) {
+    return;
+  }
+
+  stream.getTracks().forEach(track => {
+    track.stop();
+  });
+}
+
+function setRecordingStatus(text) {
+  const element =
+    document.getElementById('recording-status');
+
+  if (!element) {
+    return;
+  }
+
+  element.textContent = text;
+  element.style.display = 'block';
+}
+
+function hideRecordingStatus() {
+  const element =
+    document.getElementById('recording-status');
+
+  if (!element) {
+    return;
+  }
+
+  element.textContent = '';
+  element.style.display = 'none';
+}
+
+function showVideoNotePreview(stream) {
+  removeVideoNotePreview();
+
+  const preview = document.createElement('div');
+
+  preview.id = 'video-note-preview';
+
+  preview.style.cssText = `
+    position:fixed;
+    inset:0;
+    background:rgba(0,0,0,.7);
+    z-index:9999;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:18px;
+  `;
+
+  preview.innerHTML = `
+    <video
+      id="video-note-preview-video"
+      autoplay
+      muted
+      playsinline
+      style="
+        width:280px;
+        height:280px;
+        max-width:80vw;
+        max-height:80vw;
+        border-radius:50%;
+        object-fit:cover;
+        background:#000;
+        border:5px solid #fff;
+      "
+    ></video>
+
+    <button
+      onclick="toggleVideoNoteRecording()"
+      style="
+        border:none;
+        border-radius:24px;
+        padding:12px 22px;
+        background:#e6465d;
+        color:white;
+        font-size:14px;
+        font-weight:700;
+        cursor:pointer;
+      "
+    >
+      Остановить и отправить
+    </button>
+  `;
+
+  document.body.appendChild(preview);
+
+  const video =
+    document.getElementById(
+      'video-note-preview-video'
+    );
+
+  video.srcObject = stream;
+}
+
+function removeVideoNotePreview() {
+  const preview =
+    document.getElementById(
+      'video-note-preview'
+    );
+
+  if (preview) {
+    preview.remove();
+  }
 }
 loadChats();

@@ -1,3 +1,4 @@
+
 require('dotenv').config();
 const express    = require('express');
 const http       = require('http');
@@ -10,6 +11,7 @@ const chatsRoutes    = require('./routes/chats');
 const messagesRoutes = require('./routes/messages');
 const usersRoutes    = require('./routes/users');
 const setupSocket    = require('./socket');
+const uploadsRoutes = require("./routes/uploads");
 
 const app    = express();
 const server = http.createServer(app);
@@ -34,7 +36,7 @@ app.use('/auth',  authRoutes);
 app.use('/chats', chatsRoutes);
 app.use('/chats', messagesRoutes);
 app.use('/users', usersRoutes);
-
+app.use("/uploads", uploadsRoutes);
 setupSocket(io);
 
 server.listen(PORT, () => {
