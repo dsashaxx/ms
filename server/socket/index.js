@@ -91,6 +91,7 @@ module.exports = function setupSocket(io) {
     });
 
     socket.on("send_message", async (data = {}) => {
+      console.log("SEND_MESSAGE:", data);
       const id = Number(data.chatId);
 
       if (!Number.isInteger(id) || id <= 0) {

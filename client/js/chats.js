@@ -1304,6 +1304,12 @@ async function handleMediaSelected(event) {
 
   try {
     const uploaded = await uploadMessageFile(file);
+    console.log(uploaded);
+    console.log("Отправляем сообщение", {
+      chatId: currentChatId,
+      type: isImage ? 'image' : 'video',
+      mediaUrl: uploaded.url
+    });
 
     socket.emit('send_message', {
       chatId: currentChatId,
