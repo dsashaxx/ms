@@ -42,19 +42,15 @@ if (avatarInput) {
 }
 
 async function api(path, options = {}) {
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    ...(options.headers || {})
-  };
-
-  if (!(options.body instanceof FormData)) {
-    headers["Content-Type"] = "application/json";
-  }
-
-  return fetch(path, {
+  const res = await fetch(path, {
     ...options,
-    headers
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
   });
+  return res;
 }
 
 const socket = io({ auth: { token } });
@@ -348,7 +344,7 @@ async function openChat(chatId, chatName, chatType) {
   const activeItem = document.getElementById(`chat-item-${chatId}`);
   if (activeItem) activeItem.classList.add('active');
 
-  socket.emit('join_chat', currentChatId);
+  socket.emit('join_chat', { chatId: currentChatId });
   socket.emit('read_messages', { chatId: currentChatId });
 
   const membersBtn = chatType === 'group' ? `
@@ -1304,12 +1300,6 @@ async function handleMediaSelected(event) {
 
   try {
     const uploaded = await uploadMessageFile(file);
-    console.log(uploaded);
-    console.log("Отправляем сообщение", {
-      chatId: currentChatId,
-      type: isImage ? 'image' : 'video',
-      mediaUrl: uploaded.url
-    });
 
     socket.emit('send_message', {
       chatId: currentChatId,

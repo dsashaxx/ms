@@ -23,13 +23,32 @@ CREATE TABLE IF NOT EXISTS chat_members (
 );
 
 CREATE TABLE IF NOT EXISTS messages (
-  id         SERIAL PRIMARY KEY,
-  chat_id    INTEGER REFERENCES chats(id) ON DELETE CASCADE,
-  sender_id  INTEGER REFERENCES users(id),
-  text       TEXT NOT NULL,
-  is_read    BOOLEAN DEFAULT FALSE,
-  created_at TIMESTAMP DEFAULT NOW()
+  id            SERIAL PRIMARY KEY,
+  chat_id       INTEGER REFERENCES chats(id) ON DELETE CASCADE,
+  sender_id     INTEGER REFERENCES users(id),
+  text          TEXT,
+  type          VARCHAR(20) NOT NULL DEFAULT 'text'
+                CHECK (type IN ('text', 'image', 'video', 'audio', 'video_note')),
+  media_url     TEXT,
+  thumbnail_url TEXT,
+  duration      INTEGER,
+  width         INTEGER,
+  height        INTEGER,
+  file_size     INTEGER,
+  is_read       BOOLEAN DEFAULT FALSE,
+  created_at    TIMESTAMP DEFAULT NOW()
 );
+
+-- Если таблица messages уже существует из более старой версии схемы,
+-- эти команды безопасно доопределят недостающие колонки:
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS type          VARCHAR(20) NOT NULL DEFAULT 'text';
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_url     TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS thumbnail_url TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS duration      INTEGER;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS width         INTEGER;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS height        INTEGER;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS file_size     INTEGER;
+ALTER TABLE messages ALTER COLUMN text DROP NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chat_id);
 CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(chat_id, created_at DESC);

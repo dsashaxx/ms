@@ -25,7 +25,9 @@ router.get('/:id/messages', async (req, res) => {
     let result;
     if (before) {
       result = await pool.query(`
-        SELECT m.id, m.chat_id, m.sender_id, m.text, m.created_at, m.is_read,
+        SELECT m.id, m.chat_id, m.sender_id, m.text, m.type, m.media_url,
+               m.thumbnail_url, m.duration, m.width, m.height, m.file_size,
+               m.created_at, m.is_read,
                u.username AS sender_name
         FROM messages m
         JOIN users u ON u.id = m.sender_id
@@ -34,7 +36,9 @@ router.get('/:id/messages', async (req, res) => {
       `, [chatId, before, limit]);
     } else {
       result = await pool.query(`
-        SELECT m.id, m.chat_id, m.sender_id, m.text, m.created_at, m.is_read,
+        SELECT m.id, m.chat_id, m.sender_id, m.text, m.type, m.media_url,
+               m.thumbnail_url, m.duration, m.width, m.height, m.file_size,
+               m.created_at, m.is_read,
                u.username AS sender_name
         FROM messages m
         JOIN users u ON u.id = m.sender_id
