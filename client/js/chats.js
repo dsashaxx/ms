@@ -42,15 +42,19 @@ if (avatarInput) {
 }
 
 async function api(path, options = {}) {
-  const res = await fetch(path, {
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    ...(options.headers || {})
+  };
+
+  if (!(options.body instanceof FormData)) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  return fetch(path, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-      ...(options.headers || {}),
-    },
+    headers
   });
-  return res;
 }
 
 const socket = io({ auth: { token } });
@@ -354,109 +358,218 @@ async function openChat(chatId, chatName, chatType) {
   ` : '';
 
   document.getElementById('chat-area').innerHTML = `
-    <div
-  id="recording-status"
-  class="recording-status"
+  <div class="chat-header">
+    <button
+      class="mobile-back-btn"
+      onclick="closeChatMobile()"
+      title="Назад"
+    >
+      <svg
+        width="22"
+        height="22"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+      >
+        <polyline points="15 18 9 12 15 6"/>
+      </svg>
+    </button>
+
+    <div class="chat-avatar">
+      ${escHtml(chatName || '?')[0].toUpperCase()}
+    </div>
+
+    <div style="flex:1;min-width:0;">
+      <div style="font-size:15px;font-weight:700;color:var(--text);">
+        ${escHtml(chatName)}
+      </div>
+    </div>
+
+    ${membersBtn}
+
+    <button
+      onclick="openSearch()"
+      class="icon-btn"
+      title="Поиск"
+    >
+      <svg
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+      >
+        <circle cx="11" cy="11" r="8"/>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+    </button>
+  </div>
+
+  <div
+    id="search-bar"
+    style="
+      display:none;
+      align-items:center;
+      gap:8px;
+      padding:8px 16px;
+      background:var(--surface);
+      border-bottom:1px solid var(--border);
+    "
+  >
+    <input
+      id="search-input"
+      type="text"
+      placeholder="Поиск по сообщениям..."
+      onkeydown="if(event.key==='Enter'){event.preventDefault();searchMessages();}"
+      style="
+        flex:1;
+        border:1px solid var(--border);
+        border-radius:8px;
+        padding:6px 10px;
+        font-size:13px;
+        background:var(--bg);
+        color:var(--text);
+      "
+    >
+    <button
+      onclick="searchMessages()"
+      class="icon-btn"
+      title="Найти"
+    >
+      <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    </button>
+    <button
+      onclick="clearSearch()"
+      class="icon-btn"
+      title="Закрыть"
+    >
+      ✕
+    </button>
+  </div>
+
+  <div id="search-results"></div>
+
+  <div
+  id="messages-container"
+  class="messages-container"
+  onscroll="handleScroll()"
 ></div>
 
-<div class="message-input-panel">
-  <input
-    id="media-input"
-    type="file"
-    accept="image/*,video/*"
-    hidden
-    onchange="handleMediaSelected(event)"
-  >
+  <div
+    id="typing-indicator"
+    style="
+      min-height:20px;
+      padding:0 18px 4px;
+      font-size:12px;
+      color:var(--muted);
+    "
+  ></div>
 
-  <button
-    type="button"
-    class="media-action-btn"
-    onclick="document.getElementById('media-input').click()"
-    title="Отправить фото или видео"
-  >
-    <svg
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      viewBox="0 0 24 24"
+  <div
+    id="recording-status"
+    class="recording-status"
+  ></div>
+
+  <div class="message-input-panel">
+    <input
+      id="media-input"
+      type="file"
+      accept="image/*,video/*"
+      hidden
+      onchange="handleMediaSelected(event)"
     >
-      <path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
-    </svg>
-  </button>
 
-  <button
-    type="button"
-    id="voice-record-btn"
-    class="media-action-btn"
-    onclick="toggleVoiceRecording()"
-    title="Записать голосовое сообщение"
-  >
-    <svg
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      viewBox="0 0 24 24"
+    <button
+      type="button"
+      class="media-action-btn"
+      onclick="document.getElementById('media-input').click()"
+      title="Отправить фото или видео"
     >
-      <rect x="9" y="2" width="6" height="11" rx="3"/>
-      <path d="M5 10a7 7 0 0 0 14 0"/>
-      <path d="M12 17v5"/>
-      <path d="M8 22h8"/>
-    </svg>
-  </button>
+      <svg
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+      >
+        <path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+      </svg>
+    </button>
 
-  <button
-    type="button"
-    id="video-note-btn"
-    class="media-action-btn"
-    onclick="toggleVideoNoteRecording()"
-    title="Записать видеокружок"
-  >
-    <svg
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      viewBox="0 0 24 24"
+    <button
+      type="button"
+      id="voice-record-btn"
+      class="media-action-btn"
+      onclick="toggleVoiceRecording()"
+      title="Записать голосовое сообщение"
     >
-      <circle cx="12" cy="12" r="9"/>
-      <circle cx="12" cy="12" r="3"/>
-    </svg>
-  </button>
+      <svg
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+      >
+        <rect x="9" y="2" width="6" height="11" rx="3"/>
+        <path d="M5 10a7 7 0 0 0 14 0"/>
+        <path d="M12 17v5"/>
+        <path d="M8 22h8"/>
+      </svg>
+    </button>
 
-  <textarea
-    id="msg-input"
-    class="message-textarea"
-    placeholder="Написать сообщение..."
-    rows="1"
-    onkeydown="handleMsgKey(event)"
-    oninput="handleTyping(event)"
-  ></textarea>
-
-  <button
-    type="button"
-    class="send-message-btn"
-    onclick="sendMessage()"
-    title="Отправить"
-  >
-    <svg
-      width="16"
-      height="16"
-      fill="none"
-      stroke="#fff"
-      stroke-width="2.5"
-      viewBox="0 0 24 24"
+    <button
+      type="button"
+      id="video-note-btn"
+      class="media-action-btn"
+      onclick="toggleVideoNoteRecording()"
+      title="Записать видеокружок"
     >
-      <line x1="22" y1="2" x2="11" y2="13"/>
-      <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-    </svg>
-  </button>
-</div>
-  `;
+      <svg
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        viewBox="0 0 24 24"
+      >
+        <circle cx="12" cy="12" r="9"/>
+        <circle cx="12" cy="12" r="3"/>
+      </svg>
+    </button>
+
+    <textarea
+      id="msg-input"
+      class="message-textarea"
+      placeholder="Написать сообщение..."
+      rows="1"
+      onkeydown="handleMsgKey(event)"
+      oninput="handleTyping(event)"
+    ></textarea>
+
+    <button
+      type="button"
+      class="send-message-btn"
+      onclick="sendMessage()"
+      title="Отправить"
+    >
+      <svg
+        width="16"
+        height="16"
+        fill="none"
+        stroke="#fff"
+        stroke-width="2.5"
+        viewBox="0 0 24 24"
+      >
+        <line x1="22" y1="2" x2="11" y2="13"/>
+        <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+      </svg>
+    </button>
+  </div>
+`;
 
   await loadMessages();
   document.getElementById('msg-input').focus();
@@ -832,6 +945,10 @@ function toggleSearch() {
   else clearSearch();
 }
 
+function openSearch() {
+  toggleSearch();
+}
+
 async function searchMessages() {
   const q = document.getElementById('search-input').value.trim();
   if (!q) return;
@@ -1118,41 +1235,40 @@ async function uploadAvatar(event) {
 
   reader.readAsDataURL(file);
 }
+
 function closeChatMobile() {
-
   const sidebar = document.querySelector('.sidebar');
-
   const chatArea = document.getElementById('chat-area');
 
   sidebar.classList.remove('mobile-hidden');
-
   chatArea.classList.remove('mobile-open');
-
-  async function uploadMessageFile(file) {
-    const formData = new FormData();
-  
-    formData.append('file', file);
-  
-    const response = await fetch('/uploads', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`
-      },
-      body: formData
-    });
-  
-    const result = await response.json();
-  
-    if (!response.ok) {
-      throw new Error(
-        result.error ||
-        'Не удалось загрузить файл'
-      );
-    }
-  
-    return result;
-  }
 }
+
+async function uploadMessageFile(file) {
+  const formData = new FormData();
+
+  formData.append('file', file);
+
+  const response = await fetch('/uploads', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`
+    },
+    body: formData
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      result.error ||
+      'Не удалось загрузить файл'
+    );
+  }
+
+  return result;
+}
+
 async function handleMediaSelected(event) {
   const file = event.target.files[0];
 
