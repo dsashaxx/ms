@@ -56,6 +56,10 @@ async function api(path, options = {}) {
 const socket = io({ auth: { token } });
 socket.on('connect', () => console.log('Socket подключён'));
 socket.on('connect_error', (err) => console.error('Socket ошибка:', err.message));
+socket.on('chat_error', (data) => {
+  console.error('Ошибка чата:', data?.message);
+  alert(data?.message || 'Произошла ошибка');
+});
 
 
 socket.on("group_created", async function(group) {
@@ -1240,81 +1244,122 @@ function closeChatMobile() {
   chatArea.classList.remove('mobile-open');
 }
 
-async function uploadMessageFile(file) {
-  const formData = new FormData();
+/* =====================================================
+   ЗАГРУЗКА И ОТПРАВКА ФАЙЛОВ
+   ===================================================== */
 
-  formData.append('file', file);
-
-  const response = await fetch('/uploads', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`
-    },
-    body: formData
-  });
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    throw new Error(
-      result.error ||
-      'Не удалось загрузить файл'
-    );
-  }
-
-  return result;
-}
-
-async function handleMediaSelected(event) {
-  const file = event.target.files[0];
-
-  event.target.value = '';
-
-  if (!file || !currentChatId) {
-    return;
-  }
-
-  const isImage = file.type.startsWith('image/');
-  const isVideo = file.type.startsWith('video/');
-
-  if (!isImage && !isVideo) {
-    alert('Можно отправлять только фотографии и видео');
-    return;
-  }
-
-  const maxSize = isVideo
-    ? 100 * 1024 * 1024
-    : 10 * 1024 * 1024;
-
-  if (file.size > maxSize) {
-    alert(
-      isVideo
-        ? 'Видео должно быть не больше 100 МБ'
-        : 'Фотография должна быть не больше 10 МБ'
-    );
-
-    return;
-  }
-
-  setRecordingStatus('Загрузка файла...');
-
-  try {
-    const uploaded = await uploadMessageFile(file);
-
-    socket.emit('send_message', {
-      chatId: currentChatId,
-      type: isImage ? 'image' : 'video',
-      text: '',
-      mediaUrl: uploaded.url,
-      fileSize: file.size
+   async function uploadMessageFile(file) {
+    const formData = new FormData();
+    formData.append("file", file);
+  
+    const response = await fetch("/uploads", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`
+      },
+      body: formData
     });
-  } catch (error) {
-    console.error(error);
-    alert(error.message);
-  } finally {
-    hideRecordingStatus();
+  
+    const result = await response.json();
+  
+    if (!response.ok) {
+      throw new Error(
+        result.error || "Не удалось загрузить файл"
+      );
+    }
+  
+    if (!result.url) {
+      throw new Error(
+        "Сервер не вернул адрес загруженного файла"
+      );
+    }
+  
+    return result;
   }
-}
+  
+  function detectMessageType(file) {
+    if (file.type.startsWith("image/")) {
+      return "image";
+    }
+  
+    if (file.type.startsWith("video/")) {
+      return "video";
+    }
+  
+    if (file.type.startsWith("audio/")) {
+      return "audio";
+    }
+  
+    throw new Error(
+      "Можно отправлять только фото, видео и аудио"
+    );
+  }
+  
+  async function sendMediaFile(file, forcedType = null, extra = {}) {
+    if (!currentChatId) {
+      alert("Сначала откройте чат");
+      return;
+    }
+  
+    if (!file) {
+      return;
+    }
+  
+    try {
+      setRecordingStatus("Загрузка файла...");
+  
+      const uploaded = await uploadMessageFile(file);
+  
+      const messageType =
+        forcedType || detectMessageType(file);
+  
+      const messageData = {
+        chatId: Number(currentChatId),
+        type: messageType,
+        text: "",
+        mediaUrl: uploaded.url,
+        thumbnailUrl: extra.thumbnailUrl || null,
+        duration: extra.duration || null,
+        width: extra.width || null,
+        height: extra.height || null,
+        fileSize: file.size || null
+      };
+  
+      console.log(
+        "Отправка медиа-сообщения:",
+        messageData
+      );
+  
+      socket.emit("send_message", messageData, (ack) => {
+        console.log("Ответ сервера на send_message:", ack);
+        if (ack && ack.ok === false) {
+          alert(ack.error || "Сервер отклонил сообщение");
+        }
+      });
+    } catch (error) {
+      console.error(
+        "Ошибка отправки файла:",
+        error
+      );
+  
+      alert(
+        error.message || "Не удалось отправить файл"
+      );
+    } finally {
+      hideRecordingStatus();
+    }
+  }
+  async function handleMediaSelected(event) {
+    const file = event.target.files?.[0];
+  
+    event.target.value = "";
+  
+    if (!file) {
+      return;
+    }
+  
+    await sendMediaFile(file);
+  }
 async function toggleVoiceRecording() {
   if (!currentChatId) {
     return;
@@ -1429,6 +1474,11 @@ async function sendRecordedVoice() {
       text: '',
       mediaUrl: uploaded.url,
       fileSize: file.size
+    }, (ack) => {
+      console.log('Ответ сервера на голосовое сообщение:', ack);
+      if (ack && ack.ok === false) {
+        alert(ack.error || 'Сервер отклонил голосовое сообщение');
+      }
     });
   } catch (error) {
     console.error(error);
@@ -1579,6 +1629,11 @@ async function sendRecordedVideoNote() {
       fileSize: file.size,
       width: 480,
       height: 480
+    }, (ack) => {
+      console.log('Ответ сервера на видеокружок:', ack);
+      if (ack && ack.ok === false) {
+        alert(ack.error || 'Сервер отклонил видеокружок');
+      }
     });
   } catch (error) {
     console.error(error);
